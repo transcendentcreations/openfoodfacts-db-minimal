@@ -55,7 +55,7 @@ jobs:
         run: |
           day="${{ steps.export.outputs.day }}"
           products="$(python3 -c "import json; print(format(json.load(open('out/manifest.json'))['products'], ','))")"
-          gh release create "pack-$day" out/world.sqlite.xz out/manifest.json \
+          gh release create "pack-$day" out/world.sqlite.xz out/ingredients.sqlite.xz out/manifest.json \
             --title "Barcode pack, $day" \
             --notes "$products products from the Open Food Facts export of $day. © Open Food Facts contributors, Open Database License 1.0." \
             --latest

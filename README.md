@@ -6,21 +6,31 @@ have to be sent anywhere. Built for the Yum app; usable by anyone.
 
 ## What is in it
 
-One SQLite file, `world.sqlite`, with one row per barcode: the name, the first brand, the
-serving in grams, and eight values per 100 g (energy, protein, carbohydrate, sugars, fat,
-saturated fat, fibre, salt). About 3.4 million products and about 54 bytes each. The exact
-layout is described at the top of `build.py`.
+Two SQLite files, both keyed by the barcode as a number. The exact layout is described at
+the top of `build.py`.
 
-A product is kept when it has a barcode of 8 to 14 digits, a name and an energy value.
-Everything else in the export (ingredients, images, labels, scores, who edited what) is left
-out.
+| File | Per product | Products |
+|---|---|---|
+| `world.sqlite` | name, first brand, serving in grams, eight values per 100 g (energy, protein, carbohydrate, sugars, fat, saturated fat, fibre, salt), declared allergens, "may contain" traces, additives | about 3.4 million |
+| `ingredients.sqlite` | the ingredient list as printed on the pack | see the manifest |
+
+`world.sqlite` holds a product when it has a barcode of 8 to 14 digits, a name and an energy
+value. `ingredients.sqlite` holds every product with a barcode, a name and an ingredient
+list. Everything else in the export (images, categories, labels, scores, who edited what) is
+left out.
+
+Allergens and traces are kept as the fourteen allergens of EU labelling law, one bit each;
+the free text the export carries beside them is dropped. Additives are E-numbers, with their
+English names in a small table.
+
+**Read this before relying on it.** Open Food Facts is filled in by volunteers. A product
+with no allergen or trace listed has not been declared free of it: most products simply have
+nothing entered. Do not use this data to tell anyone a food is safe for an allergy.
 
 ## Getting it
 
-Each release carries two files:
-
-- `world.sqlite.xz`: the database, compressed.
-- `manifest.json`: the export day, the product count, the sizes and the SHA-256 of the file.
+Each release carries the two files compressed (`.sqlite.xz`) and `manifest.json`, which
+gives the export day and, for every file, the product count, the sizes and the SHA-256.
 
 The newest is always at
 `https://github.com/transcendentcreations/openfoodfacts-db-minimal/releases/latest/download/manifest.json`.
