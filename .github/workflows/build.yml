@@ -1,0 +1,61 @@
+name: Build the barcode pack
+
+# Once a month, and by hand. Downloads the current Open Food Facts export,
+# builds the pack, and publishes it as a release. A release for an export
+# day that already exists is not built again.
+on:
+  schedule:
+    - cron: "17 4 3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-pack
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EXPORT_URL: https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the export's day
+        id: export
+        run: |
+          modified="$(curl -sIL "$EXPORT_URL" | awk -F': ' 'tolower($1)=="last-modified" {print $2}' | tail -1 | tr -d '\r')"
+          [ -n "$modified" ] || { echo "no Last-Modified header on the export"; exit 1; }
+          day="$(date -u -d "$modified" +%Y-%m-%d)"
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+          if gh release view "pack-$day" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "pack-$day is already published"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download the export
+        if: steps.export.outputs.exists == 'false'
+        run: |
+          mkdir -p export
+          curl -sSL --fail --retry 3 -o export/products.csv.gz "$EXPORT_URL"
+          ls -l export
+
+      - name: Build the pack
+        if: steps.export.outputs.exists == 'false'
+        run: python3 -I build.py export/products.csv.gz out "${{ steps.export.outputs.day }}"
+
+      - name: Publish
+        if: steps.export.outputs.exists == 'false'
+        run: |
+          day="${{ steps.export.outputs.day }}"
+          products="$(python3 -c "import json; print(format(json.load(open('out/manifest.json'))['products'], ','))")"
+          gh release create "pack-$day" out/world.sqlite.xz out/manifest.json \
+            --title "Barcode pack, $day" \
+            --notes "$products products from the Open Food Facts export of $day. © Open Food Facts contributors, Open Database License 1.0." \
+            --latest
