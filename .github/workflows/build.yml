@@ -2,7 +2,8 @@ name: Build the barcode pack
 
 # Once a week (Mondays), and by hand. Downloads the current Open Food Facts export,
 # builds the pack, and publishes it as a release. A release for an export
-# day that already exists is not built again.
+# day that already exists is not built again. Afterwards only the newest
+# KEEP_RELEASES packs stay; older releases and their tags are deleted.
 on:
   schedule:
     - cron: "17 4 * * 1"
@@ -21,6 +22,9 @@ jobs:
     timeout-minutes: 60
     env:
       EXPORT_URL: https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz
+      # The newest pack, and the one before it: an app that read the manifest just
+      # before a new release went out can still finish its download.
+      KEEP_RELEASES: 2
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -59,3 +63,15 @@ jobs:
             --title "Barcode pack, $day" \
             --notes "$products products from the Open Food Facts export of $day. © Open Food Facts contributors, Open Database License 1.0." \
             --latest
+
+      - name: Delete older packs
+        # Runs also when nothing new was built, so a lowered KEEP_RELEASES takes effect.
+        # Only releases whose tag starts with "pack-" are touched.
+        run: |
+          gh release list --limit 200 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("pack-"))] | sort_by(.createdAt) | reverse | .[env.KEEP_RELEASES | tonumber:] | .[].tagName' |
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            echo "deleting $tag"
+            gh release delete "$tag" --cleanup-tag --yes
+          done
