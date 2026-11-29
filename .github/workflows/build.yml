@@ -1,11 +1,11 @@
 name: Build the barcode pack
 
-# Once a month, and by hand. Downloads the current Open Food Facts export,
+# Once a week (Mondays), and by hand. Downloads the current Open Food Facts export,
 # builds the pack, and publishes it as a release. A release for an export
 # day that already exists is not built again.
 on:
   schedule:
-    - cron: "17 4 3 * *"
+    - cron: "17 4 * * 1"
   workflow_dispatch:
 
 permissions:

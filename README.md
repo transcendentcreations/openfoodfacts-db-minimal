@@ -37,7 +37,7 @@ The newest is always at
 
 ## How it is built
 
-`.github/workflows/build.yml` runs once a month: it downloads the current Open Food Facts
+`.github/workflows/build.yml` runs once a week, on Mondays: it downloads the current Open Food Facts
 export, runs `build.py`, and publishes a release named after the export's day. To build it
 yourself:
 
