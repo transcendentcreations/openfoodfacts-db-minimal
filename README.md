@@ -2,7 +2,7 @@
 
 Open Food Facts trimmed to what a barcode scan needs: one small SQLite file that answers
 "what is this product and what is in 100 g of it" on the device, so the barcode does not
-have to be sent anywhere. Built for [Yum! Calorie Tracker](https://apps.apple.com/us/app/yum-calorie-tracker/id6840245861) on the App Store; usable by anyone.
+have to be sent anywhere. Built for [Yum! Calorie Tracker](https://apps.apple.com/app/apple-store/id6840245861?pt=96030019&ct=github-barcode-pack&mt=8) on the App Store; usable by anyone.
 
 ## What is in it
 
