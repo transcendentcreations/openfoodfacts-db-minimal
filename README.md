@@ -6,8 +6,8 @@ have to be sent anywhere. Built for [Yum! Calorie Tracker](https://apps.apple.co
 
 ## What is in it
 
-Two SQLite files, both keyed by the barcode as a number. The exact layout is described at
-the top of `build.py`.
+`world.sqlite` is the pack; `ingredients.sqlite` is an optional extra. Both are keyed by the
+barcode as a number. The exact layout is described at the top of `build.py`.
 
 | File | Per product | Products |
 |---|---|---|
@@ -19,9 +19,30 @@ value. `ingredients.sqlite` holds every product with a barcode, a name and an in
 list. Everything else in the export (images, categories, labels, scores, who edited what) is
 left out.
 
-Allergens and traces are kept as the fourteen allergens of EU labelling law, one bit each;
-the free text the export carries beside them is dropped. Additives are E-numbers, with their
-English names in a small table.
+### Format 3, the block pack (the default)
+
+`world.sqlite` is one SQLite file that is both the download and the file on the phone: no
+`.xz` on top, nothing to unpack. The products are sorted by barcode, 1,024 to a block; each
+block is stored column by column and compressed on its own with LZMA, so a lookup reads and
+decompresses one block of about 20 KB. Tables: `blocks`, `bounds` (the first barcode of each
+block), `additive`, `meta`, and `names`.
+
+`names` is a full-text index (FTS5, contentless, no phrase or position data) over
+"brand name", for finding a product by what it is called. It holds only the products that
+carry a valid GTIN check digit and have been scanned at least once on Open Food Facts
+(about 1.35 million of them); every product is still found by its barcode. Its rowid is the
+product's position in barcode order, so a hit leads straight to its block. Each product also
+carries a 4-bit popularity (the bit length of its scan count) to rank hits by. `manifest.json`
+says `"format": 3`, `"layout": "blocks"` and `"nameIndex": true`.
+
+The values for a barcode are the same as in format 2: `verify.py` compares a format 3 file
+with a format 2 file row by row.
+
+### Format 2, the table pack
+
+`python3 -I build.py ... --format 2` writes the older layout: `food(code, name, brand, grams,
+n, allergens, traces, additives)`, shipped as `world.sqlite.xz` (unpacks to about 208 MB).
+Apps that read only formats 1 and 2 cannot open a format 3 pack.
 
 **Read this before relying on it.** Open Food Facts is filled in by volunteers. A product
 with no allergen or trace listed has not been declared free of it: most products simply have
@@ -29,8 +50,9 @@ nothing entered. Do not use this data to tell anyone a food is safe for an aller
 
 ## Getting it
 
-Each release carries the two files compressed (`.sqlite.xz`) and `manifest.json`, which
-gives the export day and, for every file, the product count, the sizes and the SHA-256.
+Each release carries `world.sqlite` (format 3; in format 2, `world.sqlite.xz`),
+`ingredients.sqlite.xz` and `manifest.json`, which gives the export day and, for every file,
+the product count, the sizes and the SHA-256.
 
 The newest is always at
 `https://github.com/transcendentcreations/openfoodfacts-db-minimal/releases/latest/download/manifest.json`.
@@ -44,14 +66,16 @@ yourself:
 
 ```
 curl -L -o products.csv.gz https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz
-python3 -I build.py products.csv.gz out 2026-11-23
+python3 -I build.py products.csv.gz out 2026-11-23            # format 3
+python3 -I build.py products.csv.gz out2 2026-11-23 --format 2   # the older table pack
+python3 -I verify.py out/world.sqlite out2/world.sqlite          # same values for every barcode
 ```
 
 ## Licence
 
 Two things are in this repository, under two licences. `LICENSE.md` has both.
 
-- **The database** (every release's `world.sqlite.xz`) is made from
+- **The database** (every release's `world.sqlite`) is made from
   [Open Food Facts](https://world.openfoodfacts.org) and is made available under the
   [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Individual
   contents are under the
