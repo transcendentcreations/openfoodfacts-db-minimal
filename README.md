@@ -34,6 +34,8 @@ been scanned on Open Food Facts carries a popularity word (`zzp1` to `zzp3`) in 
 4-bit popularity (the bit length of its scan count) in its block, so a search can ask for the
 most scanned first and rank by it. `manifest.json` says `"format": 3`, `"layout": "blocks"` and
 `"nameIndex": true`; its file is `world.sqlite`, and `downloadBytes` equals `installedBytes`.
+`--name-index scanned` indexes only the products with a valid GTIN check digit and at least one
+scan (about 1.35 million), which makes the file smaller; the reader needs no change.
 Measured on the export of 2026-11-27: 95.3 MB, against 79.2 MB to download and 208.5 MB installed
 in format 2.
 

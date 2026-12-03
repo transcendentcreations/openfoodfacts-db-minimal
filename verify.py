@@ -69,6 +69,12 @@ def rows(db):
         assert dpos == len(deltas) and npos == len(nutrients) and gpos == len(grams) and epos == len(extras), f"block {block_id}: leftovers"
 
 
+def valid_gtin(code):
+    digits = str(code).zfill(14)
+    total = sum(int(c) * (3 if i % 2 == 0 else 1) for i, c in enumerate(digits[:13]))
+    return (10 - total % 10) % 10 == int(digits[13])
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -84,8 +90,9 @@ def main():
     total_new = int(new.execute("SELECT value FROM meta WHERE key='products'").fetchone()[0])
     assert count == total_old == total_new, f"counts: compared {count}, format 2 {total_old}, meta {total_new}"
     assert new.execute("SELECT count(*) FROM additive").fetchone() == old.execute("SELECT count(*) FROM additive").fetchone()
-    # Every product is in the name index with its tier word (checked on a sample).
+    # Every product the scope names is in the name index with its tier word (checked on a sample).
     import re
+    scope = new.execute("SELECT value FROM meta WHERE key='nameIndexScope'").fetchone()[0]
     checked = 0
     for ordinal in range(0, count, max(1, count // 3000)):
         code, name, brand, *_, popularity = ordinal_of[ordinal]
@@ -93,12 +100,13 @@ def main():
         if not words:
             continue
         hit = new.execute("SELECT count(*) FROM names WHERE names MATCH ? AND rowid = ?", (f'"{words[0]}"', ordinal)).fetchone()[0]
-        assert hit == 1, f"row {ordinal} ({code}) is not in the name index"
+        qualifies = scope == "all" or (popularity >= 1 and valid_gtin(code))
+        assert hit == (1 if qualifies else 0), f"row {ordinal} ({code}): in the name index {hit}, should be {qualifies}"
         # popularity is the bit length of the scan count: tier 3 from 16 scans (5 bits), 2 from 4 (3 bits), 1 from 1.
         want = "zzp3" if popularity >= 5 else "zzp2" if popularity >= 3 else "zzp1" if popularity >= 1 else None
         for word in ("zzp1", "zzp2", "zzp3"):
             got = new.execute("SELECT count(*) FROM names WHERE names MATCH ? AND rowid = ?", (word, ordinal)).fetchone()[0]
-            assert got == (1 if word == want else 0), f"row {ordinal}: tier word {word}: {got}, popularity {popularity}"
+            assert got == (1 if word == want and qualifies else 0), f"row {ordinal}: tier word {word}: {got}, popularity {popularity}"
         checked += 1
     print(f"ok: {count:,} rows identical to format 2, name index checked on {checked:,}")
 

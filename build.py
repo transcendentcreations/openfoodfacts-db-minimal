@@ -12,6 +12,8 @@ and manifest.json: the day, the counts, the sizes and the SHA-256 of every file.
 both the download and the installed file (see "world.sqlite, format 3" below).
 --format 2 writes the older table pack, world.sqlite and its .xz (79 MB to
 download, 208 MB on the phone). Both carry the same values for the same barcode.
+--name-index all|scanned (format 3): the name index over every product (the default), or
+only over products with a valid GTIN check digit and at least one scan (smaller).
 Development flags: --block-size N (default 1024), --keep-stage, --reuse-stage.
 
 world.sqlite, format 2
@@ -317,6 +319,13 @@ def encode_block(chunk):
     return first, bytes(out)
 
 
+def valid_gtin(code):
+    """The GTIN check digit of a barcode number (8 to 14 digits)."""
+    digits = str(code).zfill(14)
+    total = sum(int(c) * (3 if i % 2 == 0 else 1) for i, c in enumerate(digits[:13]))
+    return (10 - total % 10) % 10 == int(digits[13])
+
+
 def tier(scans):
     """The popularity tier word of a product, none when it was never scanned."""
     return "zzp3" if scans >= 16 else "zzp2" if scans >= 4 else "zzp1" if scans >= 1 else ""
@@ -329,7 +338,7 @@ def index_text(brand, name, scans):
     return (text.replace("'", "").replace("\u2019", "").replace("\u02bc", "") + " " + tier(scans)).strip()
 
 
-def build_blocks(stage, path, block_size):
+def build_blocks(stage, path, block_size, name_index="all"):
     """Writes the block pack from the staged rows. Returns (products, indexed)."""
     for stale in (path, path + "-journal"):
         if os.path.exists(stale):
@@ -355,11 +364,12 @@ def build_blocks(stage, path, block_size):
         chunk = []
 
     for row in stage.execute(query):
-        fts.append((products, index_text(row[2], row[1], row[8])))
-        indexed += 1
-        if len(fts) >= 100_000:
-            db.executemany("INSERT INTO names(rowid, t) VALUES (?,?)", fts)
-            fts.clear()
+        if name_index == "all" or (row[8] >= 1 and valid_gtin(row[0])):
+            fts.append((products, index_text(row[2], row[1], row[8])))
+            indexed += 1
+            if len(fts) >= 100_000:
+                db.executemany("INSERT INTO names(rowid, t) VALUES (?,?)", fts)
+                fts.clear()
         chunk.append(row)
         products += 1
         if len(chunk) == block_size:
@@ -389,6 +399,8 @@ def main():
     parser.add_argument("exported")
     parser.add_argument("--format", type=int, choices=(2, 3), default=3)
     parser.add_argument("--block-size", type=int, default=BLOCK_SIZE)
+    parser.add_argument("--name-index", choices=("all", "scanned"), default="all",
+                        help="which products the name index holds: every one, or only those with a valid GTIN check digit and at least one scan")
     parser.add_argument("--min-products", type=int, default=1_000_000, help="refuse to publish fewer (tests lower it)")
     parser.add_argument("--keep-stage", action="store_true", help="development: keep out/stage.sqlite")
     parser.add_argument("--reuse-stage", action="store_true", help="development: skip reading the export; the ingredients file is not rebuilt")
@@ -438,11 +450,11 @@ def main():
             food.execute("CREATE TABLE additive (id INTEGER PRIMARY KEY, code TEXT, name TEXT)")
             food.executemany("INSERT INTO additive VALUES (?,?,?)", additives.rows())
             food.commit()
-        db, products, indexed = build_blocks(food, world_path, args.block_size)
+        db, products, indexed = build_blocks(food, world_path, args.block_size, args.name_index)
         db.execute("CREATE TABLE additive (id INTEGER PRIMARY KEY, code TEXT, name TEXT)")
         db.executemany("INSERT INTO additive VALUES (?,?,?)", food.execute("SELECT id, code, name FROM additive"))
         meta = [
-            ("format", "3"), ("layout", "blocks"), ("blockSize", str(args.block_size)), ("nameIndex", "1"),
+            ("format", "3"), ("layout", "blocks"), ("blockSize", str(args.block_size)), ("nameIndex", "1"), ("nameIndexScope", args.name_index),
             ("indexed", str(indexed)), ("source", "Open Food Facts"), ("exported", exported),
             ("licence", "Open Database License (ODbL) 1.0"), ("attribution", "© Open Food Facts contributors"),
             ("products", str(products)), order,
@@ -456,7 +468,7 @@ def main():
         size = os.path.getsize(world_path)
         # One file is the download and the installed pack: no .xz, nothing to unpack.
         manifest.update({
-            "layout": "blocks", "nameIndex": True, "blockSize": args.block_size, "products": products, "indexedProducts": indexed,
+            "layout": "blocks", "nameIndex": True, "nameIndexScope": args.name_index, "blockSize": args.block_size, "products": products, "indexedProducts": indexed,
             "file": "world.sqlite", "downloadBytes": size, "installedBytes": size, "sha256": digest, "installedSha256": digest,
         })
         food.close()
