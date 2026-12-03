@@ -28,12 +28,14 @@ decompresses one block of about 20 KB. Tables: `blocks`, `bounds` (the first bar
 block), `additive`, `meta`, and `names`.
 
 `names` is a full-text index (FTS5, contentless, no phrase or position data) over
-"brand name", for finding a product by what it is called. It holds only the products that
-carry a valid GTIN check digit and have been scanned at least once on Open Food Facts
-(about 1.35 million of them); every product is still found by its barcode. Its rowid is the
-product's position in barcode order, so a hit leads straight to its block. Each product also
-carries a 4-bit popularity (the bit length of its scan count) to rank hits by. `manifest.json`
-says `"format": 3`, `"layout": "blocks"` and `"nameIndex": true`.
+"brand name" of every product, for finding a product by what it is called. Its rowid is the
+product's position in barcode order, so a hit leads straight to its block. A product that has
+been scanned on Open Food Facts carries a popularity word (`zzp1` to `zzp3`) in the index and a
+4-bit popularity (the bit length of its scan count) in its block, so a search can ask for the
+most scanned first and rank by it. `manifest.json` says `"format": 3`, `"layout": "blocks"` and
+`"nameIndex": true`; its file is `world.sqlite`, and `downloadBytes` equals `installedBytes`.
+Measured on the export of 2026-11-27: 95.3 MB, against 79.2 MB to download and 208.5 MB installed
+in format 2.
 
 The values for a barcode are the same as in format 2: `verify.py` compares a format 3 file
 with a format 2 file row by row.
