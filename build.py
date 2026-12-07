@@ -175,6 +175,37 @@ def scan_count(text):
         return 0
 
 
+def checked(values):
+    """The values of one product, or None when they cannot be true.
+
+    Volunteers type these in, and three mistakes are certain enough to act on
+    (measured on the 2026-12-03 export, 3.36 million products with energy,
+    protein, carbohydrate and fat):
+      - kilojoules in the calorie field (the calories are 3.9 to 4.5 times
+        what the macros add up to): about 10,000, divided by 4.184 here;
+      - no calories at all beside 40 kcal or more of macros: about 6,500, dropped;
+      - more than 105 g of protein, carbohydrate and fat in 100 g, more sugars
+        than carbohydrate, more saturated fat than fat: about 7,000, dropped.
+    Calories that merely differ from the macros stay: wine and beer are right
+    (alcohol is not a macro here), and fibre and sweeteners explain others.
+    """
+    kcal, protein, carbs, sugars, fat, saturated = values[:6]
+    if sugars is not None and carbs is not None and sugars > carbs + 0.5:
+        return None
+    if saturated is not None and fat is not None and saturated > fat + 0.5:
+        return None
+    if protein is None or carbs is None or fat is None:
+        return values
+    if protein + carbs + fat > 105:
+        return None
+    macros = 4 * protein + 4 * carbs + 9 * fat
+    if kcal == 0 and macros >= 40:
+        return None
+    if macros > 20 and 3.9 <= kcal / macros <= 4.5:
+        values = [round(kcal / 4.184)] + values[1:]
+    return values
+
+
 def varint(n):
     out = bytearray()
     while True:
@@ -233,6 +264,9 @@ def rows(source, additives):
                 if kilojoules is not None:
                     values[0] = round(kilojoules / 4.184)
             if values[0] is None:
+                continue
+            values = checked(values)
+            if values is None:
                 continue
             brand = row[index["brands"]].split(",")[0].strip()[:40] or None
             grams = number(row[index["serving_quantity"]], 5000)
