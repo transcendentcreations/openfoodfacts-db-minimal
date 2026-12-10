@@ -58,16 +58,17 @@ jobs:
         run: python3 -I build.py export/products.csv.gz out "${{ steps.export.outputs.day }}"
 
       - name: Size watch
-        # The pack ships with the app's target of under 100 MB; fail loudly rather than publish a bigger one.
+        # The pack ships inside Yum, whose total stays under 150 MB with the app and Tinfoil (~42 MB); 105 MB
+        # leaves that margin. Fail loudly rather than publish a bigger one (Oliver, 2026-12-10).
         if: steps.export.outputs.exists == 'false'
         run: |
           python3 - <<'PY'
           import json, sys
           m = json.load(open("out/manifest.json"))
           size = m["downloadBytes"]
-          print(f"world pack: {size:,} bytes (limit 100,000,000)")
-          if size > 100_000_000:
-              sys.exit(f"the pack is {size:,} bytes, over the 100 MB limit: not published")
+          print(f"world pack: {size:,} bytes (limit 105,000,000)")
+          if size > 105_000_000:
+              sys.exit(f"the pack is {size:,} bytes, over the 105 MB limit: not published")
           PY
 
       - name: Publish
