@@ -42,6 +42,45 @@ in format 2.
 The values for a barcode are the same as in format 2: `verify.py` compares a format 3 file
 with a format 2 file row by row.
 
+### Size: where the bytes are, and what would cut them
+
+Every product in the pack has a calorie value: `build.py` skips a row with neither kcal nor kJ
+(and has since format 1), so there are no calorie-less products to drop. An explicit 0 kcal
+(water, diet drinks) is kept.
+
+Measured on the export of 2026-11-27 (format 3, 95.3 MB, 3,437,047 products) with the scripts in
+`scripts/size/`, which decode a pack back into `build.py`'s stage and rebuild it with the same block
+writer, so the sizes are real (re-encoding the file unchanged gives the same 95.3 MB):
+
+| Part | MB |
+|---|---|
+| Names in the blocks | 28.6 |
+| Name index (`names`) | 26.4 |
+| Nutrients (8 values) | 22.7 |
+| Brands | 6.1 |
+| Barcodes | 5.0 |
+| Allergens, traces, additives | 2.7 |
+| Servings | 2.0 |
+| Popularity, flags | 1.9 |
+
+(Sections compressed one at a time; together in a block they come to 66.4 MB.) Yum reads and shows
+every one of these fields at the detail stored: nutrients to a tenth of a gram, the additives by
+E-number with their names, the popularity for ranking a name search.
+
+| Variant | Products | MB |
+|---|---|---|
+| Today's build (the sanity filter of `checked`) | 3,422,234 | 94.9 |
+| + nutrients stored one column per nutrient (needs a reader change) | 3,422,234 | 94.8 |
+| + number-only words left out of the name index | 3,422,234 | 94.5 |
+| without barcodes whose check digit is wrong (a camera cannot scan them; name search loses them) | 3,357,543 | 92.9 |
+| without never-scanned products missing protein, carbohydrate or fat | 3,369,965 | 93.5 |
+| without never-scanned products that have no brand | 2,662,124 | 78.0 |
+| scanned products only | 1,354,989 | 40.8 |
+
+The size follows the number of products, not the detail per product: the field cuts that lose
+nothing Yum uses are worth 0.1 to 0.4 MB each. `scripts/size/check.py` confirms that every product a
+variant keeps reads back with every field identical.
+
 ### Format 2, the table pack
 
 `python3 -I build.py ... --format 2` writes the older layout: `food(code, name, brand, grams,
