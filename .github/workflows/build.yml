@@ -4,10 +4,22 @@ name: Build the barcode pack
 # builds the pack, and publishes it as a release. A release for an export
 # day that already exists is not built again. Afterwards only the newest
 # KEEP_RELEASES packs stay; older releases and their tags are deleted.
+#
+# Apple-hosted pack (job "apple"): a new pack is also packaged as an asset pack and
+# uploaded to App Store Connect, where it waits as a new version of "BarcodePack" until
+# someone selects it and submits it for review. Off until the repository variable
+# APPLE_HOSTED_PACK is "on"; needs the environment "app-store-connect" with the secrets
+# ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY (the .p8 text). The first upload creates
+# the asset pack record, whose ID can never be used again.
 on:
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
+    inputs:
+      upload_to_apple:
+        description: "Upload the newest published pack to App Store Connect even if nothing new was built"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -20,6 +32,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      day: ${{ steps.export.outputs.day }}
+      published: ${{ steps.export.outputs.exists == 'false' }}
     env:
       EXPORT_URL: https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz
       # The newest pack, and the one before it: an app that read the manifest just
@@ -90,3 +105,77 @@ jobs:
             echo "deleting $tag"
             gh release delete "$tag" --cleanup-tag --yes
           done
+
+  apple:
+    # Apple's packaging tool (ba-package) runs only on macOS 26 with Xcode 26 or later.
+    # The key lives only in this job, which runs Apple's tools and nothing downloaded
+    # from Open Food Facts except the pack this repository just published.
+    needs: build
+    if: >-
+      vars.APPLE_HOSTED_PACK == 'on' &&
+      (needs.build.outputs.published == 'true' || inputs.upload_to_apple)
+    runs-on: macos-26
+    environment: app-store-connect
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    concurrency:
+      group: apple-upload
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APP_APPLE_ID: "6840245861"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apple's tools are here
+        run: |
+          xcodebuild -version
+          xcrun ba-package --help >/dev/null
+          xcrun altool --help 2>&1 | grep -q -- --upload-asset-pack
+
+      - name: Download the published pack
+        run: |
+          # The release this run published, or the newest one when uploading by hand.
+          tag="pack-${{ needs.build.outputs.day }}"
+          gh release view "$tag" >/dev/null 2>&1 || tag="$(gh release list --limit 50 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')"
+          echo "uploading $tag"
+          mkdir -p pack
+          gh release download "$tag" --pattern world.sqlite --pattern manifest.json --dir pack
+          python3 - <<'PY'
+          import hashlib, json, sys
+          m = json.load(open("pack/manifest.json"))
+          if m.get("format") != 3: sys.exit(f"manifest format {m.get('format')}: the asset pack carries format 3 only")
+          h = hashlib.sha256(open("pack/world.sqlite", "rb").read()).hexdigest()
+          want = m.get("installedSha256")
+          if want and h != want: sys.exit(f"world.sqlite sha256 {h} is not the manifest's {want}")
+          print(f"{m['products']:,} products, export {m['exported']}")
+          PY
+
+      - name: Package
+        run: scripts/apple_asset_pack.sh pack BarcodePack.aar
+
+      - name: Upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_PRIVATE_KEY" ] || { echo "the app-store-connect environment lacks its secrets"; exit 1; }
+          keydir="$HOME/.appstoreconnect/private_keys"
+          trap 'rm -rf "$keydir"' EXIT
+          mkdir -p "$keydir"; chmod 700 "$keydir"
+          ( umask 077; printf '%s\n' "$ASC_PRIVATE_KEY" > "$keydir/AuthKey_$ASC_KEY_ID.p8" )
+          xcrun altool --upload-asset-pack BarcodePack.aar --apple-id "$APP_APPLE_ID" \
+            --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID" --wait
+          xcrun altool --list-asset-pack-versions --asset-pack-identifier BarcodePack --apple-id "$APP_APPLE_ID" \
+            --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID" | tail -5 || true
+
+      - name: What is left for a person
+        run: |
+          {
+            echo "### BarcodePack uploaded to App Store Connect"
+            echo "It is a new asset pack version, ready for internal TestFlight once processing ends."
+            echo "To ship it: App Store Connect, the app version's Asset Packs, Replace with this version, Submit for Review."
+          } >> "$GITHUB_STEP_SUMMARY"
+

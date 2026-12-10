@@ -68,6 +68,13 @@ export, runs `build.py`, and publishes a release named after the export's day. O
 newest releases are kept; older ones and their tags are deleted by the same run. To build it
 yourself:
 
+**Apple-hosted copy.** When the repository variable `APPLE_HOSTED_PACK` is `on`, a second job on a macOS 26
+runner packages each new pack with Apple's `ba-package` (`scripts/apple_asset_pack.sh`) and uploads it to App
+Store Connect with `altool` as a new version of the asset pack `BarcodePack`. It needs the environment
+`app-store-connect` with the secrets `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY`. An upload changes no
+phone: a person selects the version in App Store Connect and submits it for review. "Run workflow" with
+"Upload the newest published pack" sends the current pack without building a new one.
+
 ```
 curl -L -o products.csv.gz https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz
 python3 -I build.py products.csv.gz out 2026-11-23            # format 3
